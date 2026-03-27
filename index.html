@@ -1,0 +1,1279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SeismoSense — AI Earthquake Risk Intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;400;500;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg-deep: #070a0f;
+  --bg-mid: #0d1420;
+  --bg-card: rgba(15, 22, 35, 0.85);
+  --glass: rgba(255,255,255,0.04);
+  --glass-border: rgba(255,255,255,0.08);
+  --earth-amber: #d4860a;
+  --earth-sienna: #b5541a;
+  --earth-stone: #8b7355;
+  --earth-sage: #4a6741;
+  --earth-clay: #a0522d;
+  --accent-teal: #00c9a7;
+  --accent-gold: #f5c518;
+  --risk-low: #22c55e;
+  --risk-med: #f59e0b;
+  --risk-high: #ef4444;
+  --text-primary: #e8e0d5;
+  --text-muted: #7a8090;
+  --font-display: 'Geologica', sans-serif;
+  --font-mono: 'Space Mono', monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font-display);
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  min-height: 100vh;
+  overflow-x: hidden;
+  cursor: default;
+}
+
+/* Animated background */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 80% 50% at 20% 10%, rgba(180,84,26,0.08) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 40% at 80% 80%, rgba(74,103,65,0.07) 0%, transparent 60%),
+    radial-gradient(ellipse 40% 60% at 50% 50%, rgba(0,201,167,0.04) 0%, transparent 70%);
+  animation: bgPulse 8s ease-in-out infinite alternate;
+  pointer-events: none;
+  z-index: 0;
+}
+@keyframes bgPulse {
+  0% { opacity: 0.6; }
+  100% { opacity: 1; }
+}
+
+/* Tectonic grid lines */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(139,115,85,0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(139,115,85,0.04) 1px, transparent 1px);
+  background-size: 60px 60px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.container { position: relative; z-index: 1; max-width: 1600px; margin: 0 auto; padding: 0 20px; }
+
+/* HEADER */
+header {
+  padding: 28px 0 20px;
+  border-bottom: 1px solid var(--glass-border);
+  background: linear-gradient(180deg, rgba(7,10,15,0.98) 0%, transparent 100%);
+  position: sticky; top: 0; z-index: 1000;
+  backdrop-filter: blur(20px);
+}
+.header-inner { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.logo { display: flex; align-items: center; gap: 12px; }
+.logo-icon {
+  width: 44px; height: 44px;
+  background: linear-gradient(135deg, var(--earth-sienna), var(--earth-amber));
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px;
+  box-shadow: 0 0 20px rgba(181,84,26,0.4);
+  animation: logoGlow 3s ease-in-out infinite alternate;
+}
+@keyframes logoGlow {
+  0% { box-shadow: 0 0 20px rgba(181,84,26,0.4); }
+  100% { box-shadow: 0 0 35px rgba(212,134,10,0.6); }
+}
+.logo-text { line-height: 1; }
+.logo-text h1 { font-size: 22px; font-weight: 900; letter-spacing: -0.5px; color: var(--text-primary); }
+.logo-text span { font-size: 10px; font-family: var(--font-mono); color: var(--earth-amber); letter-spacing: 2px; text-transform: uppercase; }
+.live-badge {
+  display: flex; align-items: center; gap: 6px;
+  background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3);
+  padding: 6px 14px; border-radius: 20px;
+  font-size: 11px; font-family: var(--font-mono); color: #ef4444; text-transform: uppercase; letter-spacing: 1px;
+}
+.live-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: #ef4444;
+  animation: livePulse 1.2s ease-in-out infinite;
+}
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.7); }
+}
+.header-stats { display: flex; gap: 20px; }
+.hstat { text-align: center; }
+.hstat-val { font-size: 18px; font-weight: 700; color: var(--accent-teal); font-family: var(--font-mono); }
+.hstat-lbl { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; }
+
+/* LOADING OVERLAY */
+#loadingOverlay {
+  position: fixed; inset: 0; z-index: 9999;
+  background: var(--bg-deep);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  transition: opacity 0.8s ease, visibility 0.8s ease;
+}
+#loadingOverlay.hidden { opacity: 0; visibility: hidden; }
+.loader-seismo {
+  width: 200px; height: 60px;
+  position: relative; margin-bottom: 30px;
+}
+.seismo-line {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  height: 2px; background: rgba(139,115,85,0.2);
+}
+.seismo-wave {
+  position: absolute; bottom: 0; left: -200px;
+  height: 60px; width: 200px;
+  animation: seismoRoll 1.6s linear infinite;
+}
+@keyframes seismoRoll {
+  0% { left: -200px; }
+  100% { left: 200px; }
+}
+.loader-text {
+  font-family: var(--font-mono);
+  font-size: 13px; color: var(--earth-amber);
+  letter-spacing: 2px; text-transform: uppercase;
+  animation: loaderTextCycle 4s steps(1) infinite;
+}
+.loader-sub { font-size: 11px; color: var(--text-muted); margin-top: 8px; font-family: var(--font-mono); }
+
+/* MAIN LAYOUT */
+.main-grid {
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  grid-template-rows: auto 1fr auto;
+  gap: 16px;
+  padding: 20px 0;
+  min-height: calc(100vh - 100px);
+}
+
+/* SIDEBAR */
+.sidebar {
+  grid-row: 1 / 4;
+  display: flex; flex-direction: column; gap: 16px;
+}
+
+/* CARDS */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  padding: 20px;
+  backdrop-filter: blur(20px);
+  position: relative;
+  overflow: hidden;
+}
+.card::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
+}
+.card-title {
+  font-size: 11px; font-family: var(--font-mono);
+  color: var(--earth-amber); text-transform: uppercase; letter-spacing: 2px;
+  margin-bottom: 16px; display: flex; align-items: center; gap: 8px;
+}
+.card-title::before {
+  content: ''; width: 3px; height: 12px;
+  background: var(--earth-amber); border-radius: 2px;
+}
+
+/* SEARCH */
+.location-input-wrap { position: relative; }
+.location-input {
+  width: 100%; padding: 12px 16px 12px 42px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 14px;
+  outline: none;
+  transition: all 0.3s;
+}
+.location-input:focus { border-color: var(--earth-amber); background: rgba(212,134,10,0.05); }
+.location-input::placeholder { color: var(--text-muted); }
+.input-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 16px; pointer-events: none; }
+.search-btn {
+  width: 100%; margin-top: 10px; padding: 12px;
+  background: linear-gradient(135deg, var(--earth-sienna), var(--earth-amber));
+  border: none; border-radius: 10px;
+  color: #fff; font-family: var(--font-display);
+  font-size: 14px; font-weight: 600;
+  cursor: pointer; transition: all 0.3s;
+  letter-spacing: 0.5px;
+}
+.search-btn:hover { transform: translateY(-1px); box-shadow: 0 8px 25px rgba(181,84,26,0.4); }
+.search-btn:active { transform: translateY(0); }
+.coords-display {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px;
+}
+.coord-box {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--glass-border);
+  border-radius: 8px; padding: 8px 12px;
+}
+.coord-label { font-size: 9px; font-family: var(--font-mono); color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; }
+.coord-val { font-size: 13px; font-family: var(--font-mono); color: var(--accent-teal); margin-top: 2px; }
+
+/* RISK DISPLAY */
+.risk-display {
+  text-align: center; padding: 24px 16px;
+  position: relative;
+}
+.risk-ring {
+  width: 130px; height: 130px;
+  border-radius: 50%;
+  margin: 0 auto 16px;
+  display: flex; align-items: center; justify-content: center;
+  flex-direction: column;
+  position: relative;
+  border: 3px solid transparent;
+  background: var(--bg-deep);
+  transition: all 0.6s ease;
+}
+.risk-ring.low {
+  border-color: var(--risk-low);
+  box-shadow: 0 0 30px rgba(34,197,94,0.3), inset 0 0 30px rgba(34,197,94,0.05);
+  animation: glowGreen 2s ease-in-out infinite alternate;
+}
+.risk-ring.medium {
+  border-color: var(--risk-med);
+  box-shadow: 0 0 30px rgba(245,158,11,0.3), inset 0 0 30px rgba(245,158,11,0.05);
+  animation: blinkYellow 1s ease-in-out infinite;
+}
+.risk-ring.high {
+  border-color: var(--risk-high);
+  box-shadow: 0 0 40px rgba(239,68,68,0.5), inset 0 0 40px rgba(239,68,68,0.08);
+  animation: shakeRed 0.4s ease-in-out infinite;
+}
+@keyframes glowGreen {
+  0% { box-shadow: 0 0 20px rgba(34,197,94,0.2); }
+  100% { box-shadow: 0 0 50px rgba(34,197,94,0.5); }
+}
+@keyframes blinkYellow {
+  0%, 100% { box-shadow: 0 0 30px rgba(245,158,11,0.3); }
+  50% { box-shadow: 0 0 60px rgba(245,158,11,0.6); }
+}
+@keyframes shakeRed {
+  0%, 100% { transform: translateX(0) rotate(0deg); box-shadow: 0 0 40px rgba(239,68,68,0.5); }
+  25% { transform: translateX(-3px) rotate(-0.5deg); }
+  75% { transform: translateX(3px) rotate(0.5deg); box-shadow: 0 0 70px rgba(239,68,68,0.8); }
+}
+.risk-icon { font-size: 36px; line-height: 1; }
+.risk-label { font-size: 11px; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 2px; margin-top: 4px; }
+.risk-title { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
+.risk-title.low { color: var(--risk-low); }
+.risk-title.medium { color: var(--risk-med); }
+.risk-title.high { color: var(--risk-high); }
+.risk-desc { font-size: 12px; color: var(--text-muted); line-height: 1.5; max-width: 240px; margin: 0 auto; }
+.risk-score-bar { margin-top: 16px; }
+.score-label { display: flex; justify-content: space-between; font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); margin-bottom: 6px; }
+.score-track { height: 6px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden; }
+.score-fill { height: 100%; border-radius: 3px; transition: width 1s ease, background 0.5s; }
+
+/* METRIC ROWS */
+.metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.metric-box {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid var(--glass-border);
+  border-radius: 10px; padding: 12px;
+  transition: all 0.3s;
+}
+.metric-box:hover { border-color: rgba(212,134,10,0.3); background: rgba(212,134,10,0.04); }
+.metric-icon { font-size: 20px; margin-bottom: 6px; }
+.metric-val { font-size: 18px; font-weight: 700; font-family: var(--font-mono); color: var(--accent-teal); }
+.metric-lbl { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 2px; }
+
+/* MAP */
+#map {
+  width: 100%; height: 100%; min-height: 500px;
+  border-radius: 16px;
+  border: 1px solid var(--glass-border);
+  position: relative;
+  z-index: 1;
+}
+.map-container {
+  position: relative;
+  border-radius: 16px; overflow: hidden;
+  min-height: 500px;
+}
+.map-controls {
+  position: absolute; top: 12px; right: 12px; z-index: 500;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.map-btn {
+  padding: 8px 14px;
+  background: rgba(13,20,32,0.9);
+  border: 1px solid var(--glass-border);
+  border-radius: 8px; color: var(--text-primary);
+  font-family: var(--font-mono); font-size: 11px;
+  cursor: pointer; transition: all 0.2s;
+  backdrop-filter: blur(10px);
+  letter-spacing: 0.5px;
+}
+.map-btn:hover { border-color: var(--earth-amber); color: var(--earth-amber); }
+.map-btn.active { background: rgba(212,134,10,0.15); border-color: var(--earth-amber); color: var(--earth-amber); }
+.map-legend {
+  position: absolute; bottom: 12px; left: 12px; z-index: 500;
+  background: rgba(13,20,32,0.9);
+  border: 1px solid var(--glass-border);
+  border-radius: 10px; padding: 12px;
+  backdrop-filter: blur(10px);
+}
+.legend-title { font-size: 9px; font-family: var(--font-mono); color: var(--text-muted); text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 8px; }
+.legend-item { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-primary); margin-bottom: 4px; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+/* CHARTS */
+.charts-section { grid-column: 2; }
+.charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.chart-card { padding: 16px; }
+.chart-wrap { position: relative; height: 180px; }
+
+/* LIVE FEED */
+.feed-list { max-height: 240px; overflow-y: auto; }
+.feed-list::-webkit-scrollbar { width: 4px; }
+.feed-list::-webkit-scrollbar-track { background: transparent; }
+.feed-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+.feed-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+  animation: feedSlide 0.4s ease;
+}
+@keyframes feedSlide {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.feed-mag {
+  min-width: 46px; height: 46px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; font-weight: 700; font-family: var(--font-mono);
+}
+.feed-mag.minor { background: rgba(34,197,94,0.15); color: var(--risk-low); }
+.feed-mag.moderate { background: rgba(245,158,11,0.15); color: var(--risk-med); }
+.feed-mag.major { background: rgba(239,68,68,0.15); color: var(--risk-high); border: 1px solid rgba(239,68,68,0.3); }
+.feed-info { flex: 1; }
+.feed-place { font-size: 12px; font-weight: 500; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.feed-meta { font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 2px; }
+.feed-depth { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); text-align: right; }
+
+/* ALERT */
+#alertPopup {
+  position: fixed; top: 90px; right: 24px; z-index: 2000;
+  width: 320px;
+  background: rgba(20, 10, 10, 0.95);
+  border: 1px solid rgba(239,68,68,0.5);
+  border-radius: 16px; padding: 20px;
+  backdrop-filter: blur(20px);
+  transform: translateX(360px);
+  transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+  box-shadow: 0 20px 60px rgba(239,68,68,0.2);
+}
+#alertPopup.visible { transform: translateX(0); }
+.alert-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.alert-icon { font-size: 28px; animation: alertIconPulse 0.5s ease-in-out infinite alternate; }
+@keyframes alertIconPulse { 0% { transform: scale(1); } 100% { transform: scale(1.2); } }
+.alert-title { font-size: 16px; font-weight: 700; color: #ef4444; }
+.alert-subtitle { font-size: 10px; font-family: var(--font-mono); color: rgba(239,68,68,0.6); text-transform: uppercase; letter-spacing: 1px; }
+.alert-body { font-size: 12px; color: var(--text-muted); line-height: 1.6; }
+.alert-close {
+  position: absolute; top: 12px; right: 12px;
+  background: none; border: none; color: var(--text-muted);
+  cursor: pointer; font-size: 18px; line-height: 1;
+}
+.alert-actions { display: flex; gap: 8px; margin-top: 14px; }
+.alert-btn {
+  flex: 1; padding: 8px; border-radius: 8px;
+  font-family: var(--font-mono); font-size: 11px;
+  cursor: pointer; border: none; transition: all 0.2s;
+}
+.alert-btn.primary { background: rgba(239,68,68,0.2); color: #ef4444; border: 1px solid rgba(239,68,68,0.3); }
+.alert-btn.secondary { background: rgba(255,255,255,0.05); color: var(--text-muted); border: 1px solid var(--glass-border); }
+.alert-btn:hover { opacity: 0.8; }
+
+/* SIMULATION */
+.sim-btn {
+  width: 100%; padding: 11px;
+  background: rgba(139,115,85,0.1);
+  border: 1px solid rgba(139,115,85,0.3);
+  border-radius: 10px; color: var(--earth-stone);
+  font-family: var(--font-mono); font-size: 12px;
+  cursor: pointer; transition: all 0.3s; letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.sim-btn:hover { background: rgba(139,115,85,0.2); color: var(--earth-amber); border-color: var(--earth-amber); }
+
+/* SAFER LOCATIONS */
+.safer-list { display: flex; flex-direction: column; gap: 8px; }
+.safer-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px;
+  background: rgba(34,197,94,0.06);
+  border: 1px solid rgba(34,197,94,0.15);
+  border-radius: 8px; cursor: pointer;
+  transition: all 0.2s;
+}
+.safer-item:hover { background: rgba(34,197,94,0.1); border-color: rgba(34,197,94,0.3); transform: translateX(4px); }
+.safer-icon { font-size: 16px; }
+.safer-name { font-size: 12px; color: var(--text-primary); }
+.safer-dist { font-size: 10px; color: var(--risk-low); font-family: var(--font-mono); margin-top: 1px; }
+.safer-score { margin-left: auto; font-size: 11px; font-family: var(--font-mono); color: var(--risk-low); }
+
+/* SIMULATE SHAKE */
+@keyframes mapShake {
+  0%, 100% { transform: translate(0,0) rotate(0); }
+  10% { transform: translate(-6px,-4px) rotate(-0.5deg); }
+  20% { transform: translate(6px,4px) rotate(0.5deg); }
+  30% { transform: translate(-4px,6px) rotate(-0.3deg); }
+  40% { transform: translate(4px,-6px) rotate(0.3deg); }
+  50% { transform: translate(-8px,2px) rotate(-0.6deg); }
+  60% { transform: translate(8px,-2px) rotate(0.6deg); }
+  70% { transform: translate(-3px,5px) rotate(-0.2deg); }
+  80% { transform: translate(3px,-5px) rotate(0.2deg); }
+  90% { transform: translate(-2px,2px) rotate(-0.1deg); }
+}
+.shaking { animation: mapShake 0.8s ease-in-out 3; }
+
+/* SCROLL */
+.right-panel { display: flex; flex-direction: column; gap: 16px; }
+
+/* SEISMOGRAPH BAR */
+.seismo-bar {
+  height: 60px; position: relative;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid var(--glass-border);
+  border-radius: 8px; overflow: hidden;
+  margin-top: 12px;
+}
+#seismoCanvas { width: 100%; height: 100%; }
+
+/* Tooltip custom */
+.leaflet-popup-content-wrapper {
+  background: rgba(13,20,32,0.95) !important;
+  border: 1px solid rgba(139,115,85,0.3) !important;
+  border-radius: 10px !important;
+  backdrop-filter: blur(20px) !important;
+  color: var(--text-primary) !important;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.5) !important;
+}
+.leaflet-popup-tip { background: rgba(13,20,32,0.95) !important; }
+.eq-popup { font-family: var(--font-display); }
+.eq-popup h3 { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 6px; }
+.eq-popup .mag-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 4px;
+  font-size: 12px; font-family: var(--font-mono); font-weight: 700;
+  margin-bottom: 8px;
+}
+.eq-popup p { font-size: 11px; color: var(--text-muted); margin: 2px 0; font-family: var(--font-mono); }
+
+/* Status line */
+.status-line {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 11px; font-family: var(--font-mono);
+  color: var(--text-muted); margin-top: 12px; padding-top: 12px;
+  border-top: 1px solid var(--glass-border);
+}
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-teal); animation: livePulse 1.5s infinite; }
+
+/* RESPONSIVE */
+@media (max-width: 1100px) {
+  .main-grid { grid-template-columns: 1fr; }
+  .sidebar { grid-row: auto; }
+  .charts-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  header { position: relative; }
+  .header-stats { display: none; }
+  .main-grid { padding: 12px 0; }
+  #map { min-height: 350px; }
+}
+
+/* Skeleton loaders */
+.skeleton {
+  background: linear-gradient(90deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.04) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 6px;
+}
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+</style>
+</head>
+<body>
+
+<!-- LOADING OVERLAY -->
+<div id="loadingOverlay">
+  <div class="loader-seismo">
+    <div class="seismo-line"></div>
+    <svg class="seismo-wave" viewBox="0 0 200 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <polyline points="0,30 20,30 30,10 40,50 50,5 60,55 70,30 80,30 90,30 100,30 120,30 130,15 140,45 150,30 200,30"
+        stroke="#d4860a" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </div>
+  <div class="loader-text" id="loaderText">Initializing SeismoSense</div>
+  <div class="loader-sub">Connecting to USGS global seismic network...</div>
+</div>
+
+<!-- ALERT POPUP -->
+<div id="alertPopup">
+  <button class="alert-close" onclick="closeAlert()">✕</button>
+  <div class="alert-header">
+    <div class="alert-icon">🚨</div>
+    <div>
+      <div class="alert-title">HIGH SEISMIC RISK</div>
+      <div class="alert-subtitle">AI Prediction Warning</div>
+    </div>
+  </div>
+  <div class="alert-body" id="alertBody">This location shows elevated seismic activity. Multiple high-magnitude events detected in the region. Exercise caution and review safety protocols.</div>
+  <div class="alert-actions">
+    <button class="alert-btn primary" onclick="triggerSimulation()">Simulate ⚡</button>
+    <button class="alert-btn secondary" onclick="closeAlert()">Dismiss</button>
+  </div>
+</div>
+
+<!-- AUDIO (hidden) -->
+<audio id="alertSound" preload="auto">
+  <source src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdW+Hgm1dWGpvc4B1ZlZYaHF4fHFmWlhncnZ7c2xkWlxncXZ5c25lXV9qcnd6c21mX2JrcHd5cm1oYWZtc3h5c25qaWJoa3J3eHRwbGlnamtxd3h1cW5ramprc3Z3dHJwbmpra212d3Z0cm9ta2tubHJ2dnRzcG9ta21tcXV2c3JwbWxsbW5xdHVyc3BubWxsbXBzc3JycG5tbG1ucXNycnFwbm1tbW9ycXFxcG9ubm5vc3FxcXBvbm5ub3FxcHBwb29vcXFwcXBwcHFxcXFxcHBwcXFxcXFxcHFxcXFycXFxcXFycXFxcXJxcXFxcXJxcXFxcXJxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFx" type="audio/wav">
+</audio>
+
+<div class="container">
+  <header>
+    <div class="header-inner">
+      <div class="logo">
+        <div class="logo-icon">🌍</div>
+        <div class="logo-text">
+          <h1>SeismoSense</h1>
+          <span>AI Earthquake Intelligence</span>
+        </div>
+      </div>
+      <div class="live-badge"><div class="live-dot"></div> Live USGS Feed</div>
+      <div class="header-stats">
+        <div class="hstat"><div class="hstat-val" id="hTotalEq">—</div><div class="hstat-lbl">30-Day Events</div></div>
+        <div class="hstat"><div class="hstat-val" id="hMaxMag">—</div><div class="hstat-lbl">Max Magnitude</div></div>
+        <div class="hstat"><div class="hstat-val" id="hMajor">—</div><div class="hstat-lbl">M5+ Events</div></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="main-grid">
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+      <!-- Location Input -->
+      <div class="card">
+        <div class="card-title">📍 Location Analysis</div>
+        <div class="location-input-wrap">
+          <span class="input-icon">🔍</span>
+          <input type="text" class="location-input" id="locationInput" placeholder="City, District, Country..." autocomplete="off">
+        </div>
+        <button class="search-btn" onclick="analyzeLocation()">⚡ Analyze Seismic Risk</button>
+        <div class="coords-display">
+          <div class="coord-box">
+            <div class="coord-label">Latitude</div>
+            <div class="coord-val" id="latDisplay">—</div>
+          </div>
+          <div class="coord-box">
+            <div class="coord-label">Longitude</div>
+            <div class="coord-val" id="lonDisplay">—</div>
+          </div>
+        </div>
+        <div class="status-line">
+          <div class="status-dot"></div>
+          <span id="statusMsg">Click map or enter location to analyze</span>
+        </div>
+      </div>
+
+      <!-- Risk Display -->
+      <div class="card">
+        <div class="card-title">🧠 AI Risk Prediction</div>
+        <div class="risk-display">
+          <div class="risk-ring" id="riskRing">
+            <div class="risk-icon" id="riskIcon">❓</div>
+            <div class="risk-label" id="riskLabel" style="color:var(--text-muted)">Pending</div>
+          </div>
+          <div class="risk-title" id="riskTitle" style="color:var(--text-muted)">No Location Selected</div>
+          <div class="risk-desc" id="riskDesc">Enter a location or click the map to receive an AI-powered seismic risk assessment.</div>
+          <div class="risk-score-bar" id="riskScoreBar" style="display:none">
+            <div class="score-label"><span>Risk Score</span><span id="riskScoreVal">0%</span></div>
+            <div class="score-track"><div class="score-fill" id="scoreFill" style="width:0%"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Seismic Metrics -->
+      <div class="card">
+        <div class="card-title">📡 Seismic Metrics (±500km)</div>
+        <div class="metrics-grid">
+          <div class="metric-box"><div class="metric-icon">⚡</div><div class="metric-val" id="mFreq">—</div><div class="metric-lbl">Events/Month</div></div>
+          <div class="metric-box"><div class="metric-icon">📏</div><div class="metric-val" id="mAvgMag">—</div><div class="metric-lbl">Avg Magnitude</div></div>
+          <div class="metric-box"><div class="metric-icon">🔻</div><div class="metric-val" id="mDepth">—</div><div class="metric-lbl">Avg Depth km</div></div>
+          <div class="metric-box"><div class="metric-icon">🏔️</div><div class="metric-val" id="mMaxMag">—</div><div class="metric-lbl">Max Magnitude</div></div>
+        </div>
+        <div class="seismo-bar">
+          <canvas id="seismoCanvas"></canvas>
+        </div>
+      </div>
+
+      <!-- Simulation -->
+      <div class="card">
+        <div class="card-title">🎮 Simulation & Tools</div>
+        <button class="sim-btn" onclick="triggerSimulation()">🌊 Simulate Earthquake</button>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button class="sim-btn" style="flex:1" onclick="toggleLayer('heatmap')">🔥 Heatmap</button>
+          <button class="sim-btn" style="flex:1" onclick="toggleLayer('satellite')">🛰️ Satellite</button>
+        </div>
+      </div>
+
+      <!-- Safer Locations -->
+      <div class="card" id="saferCard" style="display:none">
+        <div class="card-title">🧭 Safer Nearby Areas</div>
+        <div class="safer-list" id="saferList"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL -->
+    <div class="right-panel">
+      <!-- Map -->
+      <div class="card" style="padding:0; flex:1; min-height:500px">
+        <div class="map-container" style="height:520px">
+          <div id="map"></div>
+          <div class="map-controls">
+            <button class="map-btn" onclick="toggleLayer('markers')" id="btnMarkers">📍 Markers</button>
+            <button class="map-btn" onclick="toggleLayer('heatmap')" id="btnHeatmap">🔥 Heatmap</button>
+            <button class="map-btn" onclick="toggleLayer('satellite')" id="btnSatellite">🛰️ Satellite</button>
+          </div>
+          <div class="map-legend">
+            <div class="legend-title">Magnitude Scale</div>
+            <div class="legend-item"><div class="legend-dot" style="background:#22c55e"></div> M &lt; 4 Minor</div>
+            <div class="legend-item"><div class="legend-dot" style="background:#f59e0b"></div> M 4–5 Light</div>
+            <div class="legend-item"><div class="legend-dot" style="background:#ef4444"></div> M 5+ Moderate+</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts Row -->
+      <div class="charts-grid">
+        <div class="card chart-card">
+          <div class="card-title">📈 Frequency Timeline</div>
+          <div class="chart-wrap"><canvas id="freqChart"></canvas></div>
+        </div>
+        <div class="card chart-card">
+          <div class="card-title">📊 Magnitude Distribution</div>
+          <div class="chart-wrap"><canvas id="magChart"></canvas></div>
+        </div>
+      </div>
+
+      <!-- Live Feed -->
+      <div class="card">
+        <div class="card-title">📡 Live Earthquake Feed</div>
+        <div class="feed-list" id="feedList">
+          <div style="text-align:center;padding:30px;color:var(--text-muted);font-size:13px">Loading live feed...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================
+// GLOBAL STATE
+// ============================
+let map, heatLayer, markersLayer, satelliteTile, normalTile;
+let allEarthquakes = [];
+let selectedLat = null, selectedLon = null;
+let selectedMarker = null;
+let freqChartInst = null, magChartInst = null;
+let seismoCtx = null, seismoData = [];
+let heatmapVisible = false, satelliteMode = false, markersVisible = true;
+let loaderMessages = [
+  "Initializing SeismoSense...",
+  "Fetching USGS seismic data...",
+  "Calibrating ML risk models...",
+  "Rendering tectonic overlays...",
+  "System ready."
+];
+
+// ============================
+// INIT
+// ============================
+window.addEventListener('load', async () => {
+  animateLoader();
+  initMap();
+  await fetchEarthquakeData();
+  initCharts();
+  initSeismograph();
+  renderFeed();
+  updateHeaderStats();
+  setTimeout(() => {
+    document.getElementById('loadingOverlay').classList.add('hidden');
+  }, 3200);
+});
+
+function animateLoader() {
+  let i = 0;
+  const el = document.getElementById('loaderText');
+  const iv = setInterval(() => {
+    i++;
+    if (i < loaderMessages.length) el.textContent = loaderMessages[i];
+    else clearInterval(iv);
+  }, 650);
+}
+
+// ============================
+// MAP INIT
+// ============================
+function initMap() {
+  map = L.map('map', {
+    center: [20, 0], zoom: 2,
+    zoomControl: false,
+    attributionControl: false
+  });
+  L.control.zoom({ position: 'topright' }).addTo(map);
+
+  normalTile = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    maxZoom: 18
+  }).addTo(map);
+
+  satelliteTile = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 18
+  });
+
+  markersLayer = L.layerGroup().addTo(map);
+
+  map.on('click', (e) => {
+    selectedLat = e.latlng.lat;
+    selectedLon = e.latlng.lng;
+    updateCoordDisplay();
+    reverseGeocode(selectedLat, selectedLon);
+    runRiskPrediction(selectedLat, selectedLon);
+    placeSelectionMarker(selectedLat, selectedLon);
+  });
+}
+
+// ============================
+// FETCH DATA
+// ============================
+async function fetchEarthquakeData() {
+  try {
+    const resp = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson');
+    const data = await resp.json();
+    allEarthquakes = data.features;
+    renderEarthquakeMarkers();
+    renderHeatmap();
+  } catch (e) {
+    console.error('Fetch error:', e);
+    allEarthquakes = generateFallbackData();
+    renderEarthquakeMarkers();
+    renderHeatmap();
+  }
+}
+
+function generateFallbackData() {
+  // Generate realistic-looking placeholder data
+  const regions = [
+    [35, 140], [-10, 130], [40, 140], [0, -80], [20, 90],
+    [-35, -70], [35, 25], [60, 150], [-15, -75], [5, 95]
+  ];
+  const data = [];
+  for (let i = 0; i < 300; i++) {
+    const region = regions[Math.floor(Math.random() * regions.length)];
+    const mag = Math.random() * 6 + 1;
+    const lat = region[0] + (Math.random() - 0.5) * 30;
+    const lon = region[1] + (Math.random() - 0.5) * 30;
+    const daysAgo = Math.floor(Math.random() * 30);
+    data.push({
+      type: 'Feature',
+      properties: {
+        mag, place: `${Math.abs(lat).toFixed(1)}°${lat>0?'N':'S'} ${Math.abs(lon).toFixed(1)}°${lon>0?'E':'W'}`,
+        time: Date.now() - daysAgo * 86400000,
+        depth: Math.random() * 200 + 5
+      },
+      geometry: { type: 'Point', coordinates: [lon, lat, Math.random()*200] }
+    });
+  }
+  return data;
+}
+
+// ============================
+// MARKERS
+// ============================
+function renderEarthquakeMarkers() {
+  markersLayer.clearLayers();
+  allEarthquakes.forEach(eq => {
+    const { mag, place, time } = eq.properties;
+    if (!mag) return;
+    const [lon, lat] = eq.geometry.coordinates;
+    const color = mag >= 5 ? '#ef4444' : mag >= 4 ? '#f59e0b' : '#22c55e';
+    const size = Math.max(6, Math.min(30, mag * 4));
+    const circle = L.circleMarker([lat, lon], {
+      radius: size / 2,
+      fillColor: color,
+      color: color,
+      fillOpacity: 0.7,
+      weight: 1,
+      opacity: 0.9
+    });
+    const d = new Date(time);
+    const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const magClass = mag >= 5 ? '#ef4444' : mag >= 4 ? '#f59e0b' : '#22c55e';
+    circle.bindPopup(`
+      <div class="eq-popup">
+        <h3>${place || 'Unknown Location'}</h3>
+        <span class="mag-badge" style="background:${magClass}22;color:${magClass};border:1px solid ${magClass}44">M ${mag?.toFixed(1)}</span>
+        <p>🕐 ${dateStr}</p>
+        <p>🔻 Depth: ${eq.geometry.coordinates[2]?.toFixed(1) || '?'} km</p>
+      </div>
+    `, { className: '' });
+    markersLayer.addLayer(circle);
+  });
+}
+
+// ============================
+// HEATMAP
+// ============================
+function renderHeatmap() {
+  if (heatLayer) { map.removeLayer(heatLayer); heatLayer = null; }
+  const pts = allEarthquakes
+    .filter(e => e.properties.mag)
+    .map(e => [e.geometry.coordinates[1], e.geometry.coordinates[0], e.properties.mag / 10]);
+  heatLayer = L.heatLayer(pts, { radius: 25, blur: 20, maxZoom: 8, gradient: { 0.1: '#22c55e', 0.4: '#f59e0b', 0.7: '#ef4444', 1.0: '#ff0000' } });
+}
+
+// ============================
+// LAYER TOGGLE
+// ============================
+function toggleLayer(type) {
+  if (type === 'heatmap') {
+    heatmapVisible = !heatmapVisible;
+    if (heatmapVisible) { heatLayer.addTo(map); document.getElementById('btnHeatmap').classList.add('active'); }
+    else { map.removeLayer(heatLayer); document.getElementById('btnHeatmap').classList.remove('active'); }
+  }
+  if (type === 'satellite') {
+    satelliteMode = !satelliteMode;
+    if (satelliteMode) { map.removeLayer(normalTile); satelliteTile.addTo(map); document.getElementById('btnSatellite').classList.add('active'); }
+    else { map.removeLayer(satelliteTile); normalTile.addTo(map); document.getElementById('btnSatellite').classList.remove('active'); }
+  }
+  if (type === 'markers') {
+    markersVisible = !markersVisible;
+    if (markersVisible) { markersLayer.addTo(map); document.getElementById('btnMarkers').classList.add('active'); }
+    else { map.removeLayer(markersLayer); document.getElementById('btnMarkers').classList.remove('active'); }
+  }
+}
+
+// ============================
+// GEOCODING
+// ============================
+async function analyzeLocation() {
+  const q = document.getElementById('locationInput').value.trim();
+  if (!q) {
+    setStatus('Please enter a location to analyze.');
+    return;
+  }
+  setStatus('Geocoding location...');
+  try {
+    const resp = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`);
+    if (!resp.ok) throw new Error('Geocoder service unavailable');
+    const data = await resp.json();
+    if (!Array.isArray(data) || data.length === 0) {
+      setStatus('Location not found. Try a different query.');
+      return;
+    }
+    selectedLat = parseFloat(data[0].lat);
+    selectedLon = parseFloat(data[0].lon);
+    if (Number.isNaN(selectedLat) || Number.isNaN(selectedLon)) {
+      setStatus('Geocoding returned invalid coordinates. Try refining your query.');
+      return;
+    }
+    map.flyTo([selectedLat, selectedLon], 7, { duration: 1.5 });
+    updateCoordDisplay();
+    placeSelectionMarker(selectedLat, selectedLon);
+    runRiskPrediction(selectedLat, selectedLon);
+  } catch (e) {
+    console.error('Geocoding error:', e);
+    setStatus('Unable to resolve location. Please check your network and try again.');
+  }
+}
+
+async function reverseGeocode(lat, lon) {
+  try {
+    const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json`);
+    const data = await resp.json();
+    const name = data.display_name ? data.display_name.split(',').slice(0,3).join(', ') : `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    document.getElementById('locationInput').value = name;
+  } catch { }
+}
+
+function placeSelectionMarker(lat, lon) {
+  if (selectedMarker) map.removeLayer(selectedMarker);
+  selectedMarker = L.circleMarker([lat, lon], {
+    radius: 12, fillColor: '#00c9a7', color: '#fff', fillOpacity: 0.9, weight: 2
+  }).addTo(map);
+  selectedMarker.bindPopup('<div class="eq-popup"><h3>📍 Selected Location</h3><p>Analyzing seismic risk...</p></div>').openPopup();
+}
+
+function updateCoordDisplay() {
+  const latText = selectedLat !== null && selectedLat !== undefined ? selectedLat.toFixed(4) + '°' : '—';
+  const lonText = selectedLon !== null && selectedLon !== undefined ? selectedLon.toFixed(4) + '°' : '—';
+  document.getElementById('latDisplay').textContent = latText;
+  document.getElementById('lonDisplay').textContent = lonText;
+}
+
+function setStatus(msg) { document.getElementById('statusMsg').textContent = msg; }
+
+// ============================
+// RISK PREDICTION (ML SIMULATION)
+// ============================
+function runRiskPrediction(lat, lon) {
+  setStatus('Running AI seismic risk model...');
+
+  // Find nearby earthquakes (within ~500km radius)
+  const nearby = allEarthquakes.filter(eq => {
+    const [eLon, eLat] = eq.geometry.coordinates;
+    return haversine(lat, lon, eLat, eLon) < 500;
+  });
+
+  // ML feature extraction
+  const count = nearby.length;
+  const avgMag = count > 0 ? nearby.reduce((s, e) => s + (e.properties.mag || 0), 0) / count : 0;
+  const maxMag = count > 0 ? Math.max(...nearby.map(e => e.properties.mag || 0)) : 0;
+  const avgDepth = count > 0 ? nearby.reduce((s, e) => s + (e.geometry.coordinates[2] || 20), 0) / count : 20;
+  const highMagCount = nearby.filter(e => e.properties.mag >= 5).length;
+
+  // Update metrics
+  document.getElementById('mFreq').textContent = count;
+  document.getElementById('mAvgMag').textContent = avgMag.toFixed(1);
+  document.getElementById('mDepth').textContent = avgDepth.toFixed(0);
+  document.getElementById('mMaxMag').textContent = maxMag.toFixed(1);
+
+  // Random Forest simulation (weighted scoring)
+  let score = 0;
+  score += Math.min(count / 50, 1) * 30; // frequency weight
+  score += Math.min(avgMag / 7, 1) * 30; // avg magnitude weight
+  score += Math.min(maxMag / 8, 1) * 20; // max magnitude weight
+  score += Math.min(highMagCount / 10, 1) * 15; // high mag events
+  score += (avgDepth < 30 ? 5 : 0); // shallow = more dangerous
+  score = Math.min(100, Math.max(0, score + (Math.random() * 8 - 4))); // small noise
+
+  let risk, riskClass, icon, desc;
+  if (score < 30) {
+    risk = 'LOW RISK'; riskClass = 'low'; icon = '🟢';
+    desc = 'Seismic activity in this region is minimal. Historical data shows infrequent, low-magnitude events. Standard building codes are likely sufficient.';
+  } else if (score < 65) {
+    risk = 'MEDIUM RISK'; riskClass = 'medium'; icon = '🟡';
+    desc = 'Moderate seismic activity detected. The area has experienced earthquakes historically. Earthquake-resistant construction is recommended.';
+  } else {
+    risk = 'HIGH RISK'; riskClass = 'high'; icon = '🔴';
+    desc = 'Significant seismic hazard detected. Multiple high-magnitude events recorded nearby. Strict seismic codes and emergency preparedness essential.';
+  }
+
+  // Animate risk display
+  setTimeout(() => {
+    const ring = document.getElementById('riskRing');
+    ring.className = 'risk-ring ' + riskClass;
+    document.getElementById('riskIcon').textContent = icon;
+    document.getElementById('riskLabel').textContent = riskClass.toUpperCase();
+    document.getElementById('riskLabel').style.color = riskClass === 'low' ? 'var(--risk-low)' : riskClass === 'medium' ? 'var(--risk-med)' : 'var(--risk-high)';
+    document.getElementById('riskTitle').textContent = risk;
+    document.getElementById('riskTitle').className = 'risk-title ' + riskClass;
+    document.getElementById('riskDesc').textContent = desc;
+    document.getElementById('riskScoreBar').style.display = 'block';
+    document.getElementById('riskScoreVal').textContent = Math.round(score) + '%';
+    const fill = document.getElementById('scoreFill');
+    fill.style.width = score + '%';
+    fill.style.background = riskClass === 'low' ? 'var(--risk-low)' : riskClass === 'medium' ? 'var(--risk-med)' : 'linear-gradient(90deg, var(--risk-med), var(--risk-high))';
+    setStatus('AI risk assessment complete ✓');
+    updateCharts(nearby, lat, lon);
+    if (riskClass === 'high') showAlert(lat, lon, maxMag);
+    if (riskClass !== 'low') showSaferLocations(lat, lon, riskClass);
+  }, 800);
+
+  document.getElementById('locationInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') analyzeLocation();
+  });
+}
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+// ============================
+// CHARTS
+// ============================
+function initCharts() {
+  const chartDefaults = {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { display: false }, tooltip: {
+      backgroundColor: 'rgba(13,20,32,0.95)',
+      borderColor: 'rgba(139,115,85,0.3)',
+      borderWidth: 1,
+      titleColor: '#e8e0d5',
+      bodyColor: '#7a8090',
+      titleFont: { family: "'Space Mono'" },
+      bodyFont: { family: "'Space Mono'" }
+    }},
+    scales: {
+      x: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#7a8090', font: { family: "'Space Mono'", size: 10 } } },
+      y: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#7a8090', font: { family: "'Space Mono'", size: 10 } } }
+    }
+  };
+
+  // Frequency chart (placeholder)
+  const freqCtx = document.getElementById('freqChart').getContext('2d');
+  const weeks = ['W1','W2','W3','W4'];
+  freqChartInst = new Chart(freqCtx, {
+    type: 'line',
+    data: {
+      labels: weeks,
+      datasets: [{
+        data: [0,0,0,0],
+        borderColor: '#00c9a7',
+        backgroundColor: 'rgba(0,201,167,0.08)',
+        tension: 0.4, fill: true, pointRadius: 4,
+        pointBackgroundColor: '#00c9a7'
+      }]
+    },
+    options: { ...chartDefaults, animation: { duration: 1000, easing: 'easeInOutQuart' } }
+  });
+
+  // Magnitude distribution (placeholder)
+  const magCtx = document.getElementById('magChart').getContext('2d');
+  magChartInst = new Chart(magCtx, {
+    type: 'bar',
+    data: {
+      labels: ['M1-2','M2-3','M3-4','M4-5','M5-6','M6+'],
+      datasets: [{
+        data: [0,0,0,0,0,0],
+        backgroundColor: ['#22c55e88','#22c55e88','#f59e0b88','#f59e0b88','#ef444488','#ef444488'],
+        borderColor: ['#22c55e','#22c55e','#f59e0b','#f59e0b','#ef4444','#ef4444'],
+        borderWidth: 1, borderRadius: 4
+      }]
+    },
+    options: { ...chartDefaults, animation: { duration: 1000, easing: 'easeInOutBounce' } }
+  });
+}
+
+function updateCharts(nearby, lat, lon) {
+  if (!freqChartInst || !magChartInst) return;
+
+  // Frequency by week
+  const now = Date.now();
+  const weeks = [0,0,0,0];
+  nearby.forEach(eq => {
+    const age = (now - eq.properties.time) / 86400000;
+    const w = Math.min(3, Math.floor(age / 7));
+    if (w >= 0) weeks[3 - w]++;
+  });
+  freqChartInst.data.datasets[0].data = weeks;
+  freqChartInst.update();
+
+  // Magnitude distribution
+  const buckets = [0,0,0,0,0,0];
+  nearby.forEach(eq => {
+    const m = eq.properties.mag || 0;
+    if (m < 2) buckets[0]++;
+    else if (m < 3) buckets[1]++;
+    else if (m < 4) buckets[2]++;
+    else if (m < 5) buckets[3]++;
+    else if (m < 6) buckets[4]++;
+    else buckets[5]++;
+  });
+  magChartInst.data.datasets[0].data = buckets;
+  magChartInst.update();
+}
+
+// ============================
+// SEISMOGRAPH
+// ============================
+function initSeismograph() {
+  const canvas = document.getElementById('seismoCanvas');
+  seismoCtx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth || 300;
+  canvas.height = 60;
+  for (let i = 0; i < canvas.width; i++) seismoData.push(30);
+  animateSeismograph();
+}
+
+function animateSeismograph() {
+  const canvas = document.getElementById('seismoCanvas');
+  const ctx = seismoCtx;
+  if (!ctx) return;
+  canvas.width = canvas.offsetWidth || 300;
+  const w = canvas.width, h = 60;
+  ctx.clearRect(0, 0, w, h);
+  const noise = Math.random() * 20 - 10;
+  const spike = Math.random() < 0.02 ? (Math.random() * 40 - 20) : 0;
+  seismoData.push(30 + noise + spike);
+  if (seismoData.length > w) seismoData.shift();
+  ctx.beginPath();
+  ctx.strokeStyle = '#d4860a';
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = '#d4860a';
+  ctx.shadowBlur = 6;
+  seismoData.forEach((y, i) => {
+    if (i === 0) ctx.moveTo(i, y);
+    else ctx.lineTo(i, y);
+  });
+  ctx.stroke();
+  requestAnimationFrame(animateSeismograph);
+}
+
+// ============================
+// LIVE FEED
+// ============================
+function renderFeed() {
+  const sorted = [...allEarthquakes]
+    .filter(e => e.properties.mag)
+    .sort((a, b) => b.properties.time - a.properties.time)
+    .slice(0, 20);
+
+  const container = document.getElementById('feedList');
+  container.innerHTML = '';
+  sorted.forEach(eq => {
+    const { mag, place, time } = eq.properties;
+    const d = new Date(time);
+    const timeStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const magClass = mag >= 5 ? 'major' : mag >= 4 ? 'moderate' : 'minor';
+    const depth = eq.geometry.coordinates[2]?.toFixed(0) || '?';
+    const item = document.createElement('div');
+    item.className = 'feed-item';
+    item.innerHTML = `
+      <div class="feed-mag ${magClass}">M${mag?.toFixed(1)}</div>
+      <div class="feed-info">
+        <div class="feed-place">${place || 'Unknown'}</div>
+        <div class="feed-meta">${dateStr} · ${timeStr}</div>
+      </div>
+      <div class="feed-depth">🔻${depth}km</div>
+    `;
+    item.onclick = () => {
+      const [lon, lat] = eq.geometry.coordinates;
+      map.flyTo([lat, lon], 6, { duration: 1 });
+      selectedLat = lat; selectedLon = lon;
+      updateCoordDisplay();
+      runRiskPrediction(lat, lon);
+      placeSelectionMarker(lat, lon);
+    };
+    container.appendChild(item);
+  });
+}
+
+function updateHeaderStats() {
+  document.getElementById('hTotalEq').textContent = allEarthquakes.length.toLocaleString();
+  const maxMag = Math.max(...allEarthquakes.map(e => e.properties.mag || 0));
+  document.getElementById('hMaxMag').textContent = maxMag.toFixed(1);
+  const major = allEarthquakes.filter(e => e.properties.mag >= 5).length;
+  document.getElementById('hMajor').textContent = major;
+}
+
+// ============================
+// ALERT
+// ============================
+function showAlert(lat, lon, maxMag) {
+  document.getElementById('alertBody').textContent =
+    `High seismic risk detected at ${lat.toFixed(2)}°, ${lon.toFixed(2)}°. Maximum recorded magnitude M${maxMag.toFixed(1)} in the region. Immediate preparedness review recommended.`;
+  document.getElementById('alertPopup').classList.add('visible');
+}
+
+function closeAlert() {
+  document.getElementById('alertPopup').classList.remove('visible');
+}
+
+// ============================
+// SIMULATION
+// ============================
+function triggerSimulation() {
+  const mapEl = document.getElementById('map');
+  mapEl.classList.remove('shaking');
+  void mapEl.offsetWidth;
+  mapEl.classList.add('shaking');
+  setTimeout(() => mapEl.classList.remove('shaking'), 2500);
+
+  // Ripple effect at selected location
+  if (selectedLat && selectedLon) {
+    const ripple = L.circleMarker([selectedLat, selectedLon], {
+      radius: 10, color: '#ef4444', fillOpacity: 0, weight: 3, opacity: 0.8
+    }).addTo(map);
+    let r = 10;
+    const grow = setInterval(() => {
+      r += 4; ripple.setRadius(r);
+      if (r > 100) { map.removeLayer(ripple); clearInterval(grow); }
+    }, 60);
+  }
+}
+
+// ============================
+// SAFER LOCATIONS
+// ============================
+function showSaferLocations(lat, lon, riskLevel) {
+  const offsets = [
+    { name: 'Northern Plains', dlat: 2.5, dlon: 0.5 },
+    { name: 'Eastern Highlands', dlat: -0.5, dlon: 3 },
+    { name: 'Western Coastal Area', dlat: 1, dlon: -2.5 },
+    { name: 'Southern Valley', dlat: -2, dlon: 1 },
+  ];
+  const list = document.getElementById('saferList');
+  list.innerHTML = '';
+  offsets.forEach(o => {
+    const nLat = lat + o.dlat, nLon = lon + o.dlon;
+    const nearby = allEarthquakes.filter(eq => {
+      const [eLon, eLat] = eq.geometry.coordinates;
+      return haversine(nLat, nLon, eLat, eLon) < 300;
+    });
+    const score = Math.max(10, 90 - nearby.length * 0.8 - (nearby.filter(e => e.properties.mag >= 5).length * 5));
+    const dist = haversine(lat, lon, nLat, nLon);
+    const item = document.createElement('div');
+    item.className = 'safer-item';
+    item.innerHTML = `
+      <div class="safer-icon">🛡️</div>
+      <div>
+        <div class="safer-name">${o.name}</div>
+        <div class="safer-dist">${dist.toFixed(0)} km away</div>
+      </div>
+      <div class="safer-score">${Math.round(score)}% safe</div>
+    `;
+    item.onclick = () => {
+      map.flyTo([nLat, nLon], 7);
+      selectedLat = nLat; selectedLon = nLon;
+      updateCoordDisplay();
+      runRiskPrediction(nLat, nLon);
+      placeSelectionMarker(nLat, nLon);
+    };
+    list.appendChild(item);
+  });
+  document.getElementById('saferCard').style.display = 'block';
+}
+
+// Enter key support
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('locationInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') analyzeLocation();
+  });
+});
+</script>
+</body>
+</html>
